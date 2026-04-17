@@ -1,0 +1,13 @@
+fastapi
+uvicorn
+python-multipart
+requests
+jinja2
+python-dotenv
+pydantic-settings
+httpx
+edgartools
+pydantic>=2.7.0
+sqlalchemy
+psycopg2-binary
+alembic
