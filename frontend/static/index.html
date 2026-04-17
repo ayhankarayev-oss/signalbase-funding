@@ -67,9 +67,9 @@
         });
         // 2. SIGNALBASE STATE
         const [signalUIFilters, setSignalUIFilters] = useState({
-            search: 'fintech',
+            search: '', 
             countries: 'US',
-            subcategories: 'ai,fintech,saas',
+            subcategories: 'fintech',
             limit: 10,
             date_preset: 'last_30d',
             round: '',
@@ -139,6 +139,11 @@
 
 
         const updateSignalFilter = (key, val) => setSignalUIFilters(prev => ({...prev, [key]: val}));
+
+        // Initial Load Logic
+        useEffect(() => {
+            fetch_signalbase_signals();
+        }, []);
 
         // SignalBase API Pipeline
         const fetch_signalbase_signals = async () => {

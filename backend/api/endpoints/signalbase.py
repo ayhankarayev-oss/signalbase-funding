@@ -2,7 +2,7 @@ from fastapi import APIRouter, HTTPException
 from typing import Dict, Any, Optional
 from pydantic import BaseModel
 import httpx
-from services.signalbase_client import fetch_signalbase_data
+from services.signalbase_client import fetch_funding_signals
 
 router = APIRouter()
 
@@ -23,7 +23,7 @@ async def run_signalbase_pipeline(query: SignalBaseQuery):
         limit = filters.pop("limit", 10)
         
         # We hard-lock signal_type to "funding" from the router side as per architecture requirement
-        result = await fetch_signalbase_data(signal_type="funding", filters=filters, limit=limit)
+        result = await fetch_funding_signals(signal_type="funding", filters=filters, limit=limit)
         
         if not result.get("success"):
             raise HTTPException(status_code=500, detail=result.get("error", "Unknown pipeline error"))

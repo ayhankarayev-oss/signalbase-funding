@@ -13,56 +13,54 @@ def normalize_signalbase_response(resp):
         return resp.get("data", [])
     return []
 
-async def fetch_signalbase_data(signal_type: str, filters: dict, limit: int):
-    # Enforce safe limits
-    safe_limit = min(int(limit), 20) if limit else 10
+async def fetch_funding_signals(signal_type: str, filters: dict, limit: int):
+    # Enforce safe limits and strict type
+    try:
+        safe_limit = min(int(limit), 20) if limit else 10
+    except:
+        safe_limit = 10
         
-    # [STRICT PAYLOAD SANITIZATION] Prevent 0-result loops by dropping empty parameters
-    clean_filters = {k: v for k, v in filters.items() if v not in ["", None]}
+    # [STRICT PAYLOAD SANITIZATION] Use 'if v and v != ""'
+    payload_filters = {k: v for k, v in filters.items() if v and v != ""}
+    
+    # [HARDWARE ADJUSTMENT] Apify explicitly requested string for countries in 400 error
+    # Keeping as-is from filters (string format)
     
     payload = {
-        **clean_filters,
-        "signalType": "funding", # Isolated Endpoint Architecture
+        **payload_filters,
+        "signalType": "funding", 
         "limit": safe_limit
     }
     
     url = f"{ACTOR_URL}?token={APIFY_API_KEY}&wait=60"
     headers = {"Content-Type": "application/json"}
     
-    print(f"[DEBUG] Dispatching to Apify Pipeline: {url}")
-    print(f"[DEBUG] Sanitized Payload: {payload}")
+    print(f"SENT PAYLOAD: {payload}")
     
     try:
         async with httpx.AsyncClient(timeout=120.0) as client:
             response = await client.post(url, json=payload, headers=headers)
-            print(f"[DEBUG] Apify Status Code: {response.status_code}")
+            print(f"APIFY RESPONSE: {response.status_code} - {response.text[:500]}")
             
             if response.status_code == 200:
                 raw_data = response.json()
                 results = normalize_signalbase_response(raw_data)
-                print(f"DEBUG: Received {len(results)} items from Apify")
-                if len(results) == 0:
-                    print(f"DEBUG: Empty Result Body (Possible over-filtering): {raw_data}")
+                
+                # ENFORCE LIMIT LOCALLY
+                results = results[:safe_limit]
+                
+                print(f"DEBUG: Processed {len(results)} items")
                 return {"success": True, "data": results}
             
             elif response.status_code == 201:
                 try:
                     run_data = response.json()
-                    
-                    # 201 Early Data Trap
                     potential_data = normalize_signalbase_response(run_data)
+                    
                     if isinstance(potential_data, list) and len(potential_data) > 0 and not isinstance(potential_data[0], str):
-                         return {"success": True, "data": potential_data}
-                    elif isinstance(run_data, list):
-                         return {"success": True, "data": run_data}
+                         return {"success": True, "data": potential_data[:safe_limit]}
                     
                     run_info = run_data.get("data", run_data) if isinstance(run_data, dict) else run_data
-                    if isinstance(run_info, list):
-                         return {"success": True, "data": run_info}
-
-                    if not isinstance(run_info, dict):
-                        return {"success": False, "error": f"Unexpected Apify 201 response type", "details": str(run_data)}
-
                     run_id = run_info.get("id")
                     dataset_id = run_info.get("defaultDatasetId")
                     
@@ -70,7 +68,11 @@ async def fetch_signalbase_data(signal_type: str, filters: dict, limit: int):
                         return {"success": False, "error": "Malformed Apify run data", "details": str(run_data)}
                         
                     print(f"[DEBUG] Sync wait exceeded. Polling Run ID: {run_id}")
-                    return await poll_apify_run(client, run_id, dataset_id, APIFY_API_KEY)
+                    result = await poll_apify_run(client, run_id, dataset_id, APIFY_API_KEY)
+                    if result.get("success"):
+                        result["data"] = result["data"][:safe_limit]
+                    return result
+
                 except Exception as e:
                     return {"success": False, "error": str(e), "details": response.text[:500]}
             
