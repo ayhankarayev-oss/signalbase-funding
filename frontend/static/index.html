@@ -66,6 +66,7 @@
            }
         });
         // 2. SIGNALBASE STATE
+        const [signalSubTab, setSignalSubTab] = useState('funding'); // Isolated Tab State
         const [signalUIFilters, setSignalUIFilters] = useState({
             search: '', 
             countries: 'US',
@@ -76,28 +77,52 @@
             currency: ''
         });
 
+        // SIGNALBASE MULTI-TAB ARCHITECTURE CONFIG
+        const SIGNAL_CONFIG = {
+            funding: {
+                actor: 'signalbase-funding',
+                columns: ['announcedDate', 'companyName', 'companyIndustry', 'roundType', 'amount', 'companyCountry', 'companyDescription', 'source'],
+                headers: { announcedDate: 'DATE', companyName: 'COMPANY', companyIndustry: 'INDUSTRY', roundType: 'ROUND', amount: 'AMOUNT', companyCountry: 'COUNTRY', companyDescription: 'DESC', source: 'SOURCE' }
+            },
+            acquisitions: {
+                actor: 'signalbase-acquisitions',
+                columns: ['announcedDate', 'companyName', 'companyIndustry', 'acquiringCompanyName', 'amount', 'companyCountry', 'companyDescription', 'source'],
+                headers: { announcedDate: 'DATE', companyName: 'TARGET COMPANY', companyIndustry: 'INDUSTRY', acquiringCompanyName: 'ACQUIRER', amount: 'AMOUNT', companyCountry: 'COUNTRY', companyDescription: 'DESC', source: 'SOURCE' }
+            },
+            hiring: {
+                actor: 'signalbase-hiring',
+                columns: ['datePosted', 'companyName', 'title', 'seniorityLevel', 'location', 'companyIndustry', 'companyDescription', 'jobUrl'],
+                headers: { datePosted: 'DATE', companyName: 'COMPANY', title: 'JOB TITLE', seniorityLevel: 'SENIORITY', location: 'LOCATION', companyIndustry: 'INDUSTRY', companyDescription: 'DESC', jobUrl: 'JOB LINK' }
+            },
+            job_changes: {
+                actor: 'signalbase-job-changes',
+                columns: ['occurredAt', 'personName', 'newRole', 'companyName', 'companyIndustry', 'companyCountry', 'companyDescription', 'personLinkedinUrl'],
+                headers: { occurredAt: 'DATE', personName: 'PERSON', newRole: 'NEW ROLE', companyName: 'COMPANY', companyIndustry: 'INDUSTRY', companyCountry: 'COUNTRY', companyDescription: 'DESC', personLinkedinUrl: 'LINKEDIN' }
+            },
+            investors: {
+                actor: 'signalbase-investors',
+                columns: ['createdAt', 'name', 'type', 'ticketSizeMax', 'portfolio', 'country', 'description', 'website'],
+                headers: { createdAt: 'CREATED', name: 'FIRM NAME', type: 'TYPE', ticketSizeMax: 'TICKET SIZE', portfolio: 'PORTFOLIO', country: 'COUNTRY', description: 'DESC', website: 'WEBSITE' }
+            },
+            companies: {
+                actor: 'signalbase-companies',
+                columns: ['foundedYear', 'name', 'industry', 'employeeCount', 'country', 'description', 'companyLinkedinUrl'],
+                headers: { foundedYear: 'FOUNDED', name: 'COMPANY NAME', industry: 'INDUSTRY', employeeCount: 'HEADCOUNT', country: 'COUNTRY', description: 'DESC', companyLinkedinUrl: 'LINKEDIN' }
+            }
+        };
+
         const [signalCache, setSignalCache] = useState({
             hasExecuted: false,
             loading: false,
             error: null,
-            data: [],
+            data: {}, // Cached by sub_tab key
             pagination: {},
             meta: {}
         });
 
-        // 9-Column UI Mapping Requirement
-        const PRIMARY_COLUMNS = ['announcedDate', 'companyName', 'companyIndustry', 'roundType', 'amount', 'companyCountry', 'companyDescription', 'source'];
-        const COLUMN_HEADERS = {
-            announcedDate: 'DATE',
-            companyName: 'COMPANY',
-            companyIndustry: 'INDUSTRY',
-            roundType: 'ROUND',
-            amount: 'AMOUNT',
-            companyCountry: 'COUNTRY',
-            companyDescription: 'DESC',
-            source: 'SOURCE',
-            act: 'ACT'
-        };
+        const activeSubTabConfig = SIGNAL_CONFIG[signalSubTab] || SIGNAL_CONFIG['funding'];
+        const PRIMARY_COLUMNS = activeSubTabConfig?.columns || [];
+        const COLUMN_HEADERS = activeSubTabConfig?.headers || {};
 
         // 3. RADAR STATE
         const radarFilings = useMemo(() => {
@@ -140,16 +165,11 @@
 
         const updateSignalFilter = (key, val) => setSignalUIFilters(prev => ({...prev, [key]: val}));
 
-        // Initial Load Logic
-        useEffect(() => {
-            fetch_signalbase_signals();
-        }, []);
-
         // SignalBase API Pipeline
         const fetch_signalbase_signals = async () => {
-          console.log("SignalBase EXECUTE triggered");
+          console.log(`SignalBase EXECUTE triggered for: ${signalSubTab}`);
           
-          const currentFilters = {...signalUIFilters};
+          const currentFilters = {...signalUIFilters, sub_tab: signalSubTab};
           setSignalCache(prev => ({ ...prev, loading: true, error: null }));
           setSelectedRow(null);
           
@@ -166,7 +186,7 @@
                 setSignalCache(prev => ({ 
                     ...prev,
                     hasExecuted: true, 
-                    data: finalData, 
+                    data: { ...prev.data, [signalSubTab]: finalData }, 
                     pagination: payload.pagination || {},
                     meta: payload.meta || {},
                     loading: false, 
@@ -179,6 +199,13 @@
             setSignalCache(prev => ({ ...prev, hasExecuted: true, loading: false, error: `Network Exception (${String(e)})` }));
           }
         };
+
+        // Auto-fetch Safe Default Protocol
+        useEffect(() => {
+            if (activeTab === 'SIGNALBASE' && !signalCache.data[signalSubTab] && !signalCache.loading) {
+                fetch_signalbase_signals();
+            }
+        }, [activeTab, signalSubTab]);
 
         const rerunCompanySignal = (companyName) => {
             setSignalUIFilters(prev => ({...prev, search: companyName}));
@@ -320,13 +347,25 @@
                   {/* TAB 3: SIGNALBASE */}
                   {activeTab === 'SIGNALBASE' && (
                     <div className="flex flex-col h-full bg-[#0a0a0a]">
+                        {/* Sub-Navigation Bar */}
+                        <div className="flex bg-black border-b border-[#333] p-1 gap-1 overflow-x-auto whitespace-nowrap scrollbar-hide">
+                            {Object.keys(SIGNAL_CONFIG).map(tab => (
+                                <button 
+                                    key={tab}
+                                    onClick={() => setSignalSubTab(tab)}
+                                    className={`px-3 py-1.5 text-[9px] font-bold uppercase tracking-wider transition ${signalSubTab === tab ? 'bg-[#ff9900] text-black' : 'text-[#888] hover:text-white hover:bg-[#222]'}`}
+                                >
+                                    {tab.replace('_', ' ')}
+                                </button>
+                            ))}
+                        </div>
                        <div className="bg-[#111] p-3 border-b border-[#333] flex flex-col space-y-3">
                           <div className="flex justify-between items-center">
-                             <div className="text-[12px] uppercase font-bold tracking-widest text-[#00ffff] py-1 border-b-2 border-[#00ffff]">
-                                  FUNDING SIGNALS
-                               </div>
+                                 <div className="text-[12px] uppercase font-bold tracking-widest text-[#00ffff] py-1 border-b-2 border-[#00ffff]">
+                                      {signalSubTab.replace('_', ' ')} Intelligence
+                                   </div>
                              <div className="flex items-center space-x-3">
-                               <button onClick={() => setSignalUIFilters(p => ({...p, limit:10, search:'', countries:'US', subcategories:'', date_preset:'last_30d', round:'', currency:''}))} className="text-[#888] text-[10px] hover:text-white uppercase">[Reset Filters]</button>
+                               <button onClick={() => setSignalUIFilters(p => ({...p, limit:10, search:'', countries:'US', subcategories:'fintech', date_preset:'last_30d', round:'', currency:''}))} className="text-[#888] text-[10px] hover:text-white uppercase">[Reset Filters]</button>
                                <button onClick={fetch_signalbase_signals} className="bg-[#00ffff] hover:bg-white text-black transition text-[10px] uppercase font-bold px-4 py-1.5 rounded">{signalCache.loading ? '...' : '>>> EXECUTE'}</button>
                              </div>
                           </div>
@@ -342,8 +381,12 @@
                                 </select>
                              </div>
                              
-                             <div className="flex flex-col"><label className="text-[9px] text-[#ff9900]">ROUND TYPE</label><input type="text" value={signalUIFilters.round||''} onChange={e=>updateSignalFilter('round', e.target.value)} placeholder="Seed, Series A..." className="bg-[#111] border border-[#ff9900] text-[#ff9900] outline-none p-1 text-[10px]"/></div>
-                             <div className="flex flex-col"><label className="text-[9px] text-[#ff9900]">CURRENCY</label><input type="text" value={signalUIFilters.currency||''} onChange={e=>updateSignalFilter('currency', e.target.value)} placeholder="USD" className="bg-[#111] border border-[#ff9900] text-[#ff9900] outline-none p-1 text-[10px]"/></div>
+                             {signalSubTab === 'funding' && (
+                               <>
+                                 <div className="flex flex-col"><label className="text-[9px] text-[#ff9900]">ROUND TYPE</label><input type="text" value={signalUIFilters.round||''} onChange={e=>updateSignalFilter('round', e.target.value)} placeholder="Seed, Series A..." className="bg-[#111] border border-[#ff9900] text-[#ff9900] outline-none p-1 text-[10px]"/></div>
+                                 <div className="flex flex-col"><label className="text-[9px] text-[#ff9900]">CURRENCY</label><input type="text" value={signalUIFilters.currency||''} onChange={e=>updateSignalFilter('currency', e.target.value)} placeholder="USD" className="bg-[#111] border border-[#ff9900] text-[#ff9900] outline-none p-1 text-[10px]"/></div>
+                               </>
+                             )}
                           </div>
                        </div>
                        
@@ -359,70 +402,64 @@
                                  </tr>
                                </thead>
                                <tbody>
-                                 {signalCache.data.map((row, idx) => {
-                                    const ncn = row.companyName || row.name;
-                                    const isHighConf = (row.confidenceScore || 0) > 0.8;
-                                    const primaryUrl = row.companyWebsite || row.website || null;
+                                 {(() => {
+                                   const currentData = signalCache.data[signalSubTab];
+                                   if (!Array.isArray(currentData)) {
+                                       return signalCache.hasExecuted ? null : <tr><td colSpan="12" className="p-8 text-center text-[#555] font-bold text-sm tracking-widest uppercase">AWAITING SYSTEM EXECUTION</td></tr>;
+                                   }
+                                   
+                                   return currentData.map((row, idx) => {
+                                     const ncn = row.companyName || row.name || row.targetCompany || row.personName || 'Unknown Entity';
+                                     const isHighConf = (row.amount && row.amount > 5000000) || (row.seniorityLevel && ['VP', 'Director', 'Head'].some(s => row.seniorityLevel.includes(s)));
+                                     const primaryUrl = row.source || row.jobUrl || row.website || row.personLinkedinUrl;
 
-                                    const renderCells = () => {
-                                        return PRIMARY_COLUMNS.map(col => {
-                                            let displayValue = row[col];
-                                            if (displayValue === null || displayValue === undefined) displayValue = '-';
-                                            
-                                            if (col === 'amount') {
-                                                displayValue = <span className="font-bold text-[#00ff41]">{formatCurrency(displayValue)}</span>;
-                                            } else if (col === 'companyCountry') {
-                                                displayValue = <span className="text-[#ffcc00]">{normalizeCountry(displayValue)}</span>;
-                                            } else if (col === 'companyName') {
-                                                displayValue = <span className="font-bold text-white max-w-[150px] truncate block">{displayValue}</span>;
-                                            } else if (col === 'announcedDate') {
-                                                displayValue = <span className="font-mono opacity-60">{(String(displayValue)||'-').split('T')[0]}</span>;
-                                            } else if (col === 'source') {
-                                                displayValue = '-';
-                                                if (row.sources && Array.isArray(row.sources)) {
-                                                    let newsArticle = row.sources.find(s => s?.sourceType === 'news_article');
-                                                    if (newsArticle && newsArticle.url) {
-                                                        const title = newsArticle.title || newsArticle.url;
-                                                        displayValue = <a href={newsArticle.url} target="_blank" className="text-[#00ffff] hover:underline truncate max-w-[150px] block" onClick={e=>e.stopPropagation()}>{title}</a>;
-                                                    } else {
-                                                        const other = row.sources.find(s => s?.url && !s.url.includes("linkedin.com") && !s.url.includes("twitter.com")) || row.sources[0];
-                                                        if(other && other.url) {
-                                                            displayValue = <a href={other.url} target="_blank" className="text-[#888] hover:text-[#00ffff] hover:underline truncate max-w-[150px] block" onClick={e=>e.stopPropagation()}>{other.title || other.url}</a>;
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                            return <td key={col} className="p-3 max-w-[200px] truncate" title={String(row[col]||'')}>{displayValue}</td>;
-                                        });
-                                    }
+                                     const renderCells = () => {
+                                         return PRIMARY_COLUMNS.map(col => {
+                                             let val = row[col];
+                                             let display = val || '-';
+                                             
+                                             if (col === 'amount') display = formatCurrency(val);
+                                             if (col === 'acquiringCompanyName') display = val || <span className="opacity-40 italic">Undisclosed</span>;
+                                             if (col === 'jobUrl') display = val ? <button onClick={(e)=>{e.stopPropagation(); window.open(val, '_blank');}} className="bg-[#00ff41] text-black px-2 py-0.5 rounded font-bold hover:bg-white transition uppercase text-[8px]">View Job</button> : '-';
+                                             if (col === 'personLinkedinUrl') display = val ? <a href={val} target="_blank" className="text-blue-400 hover:underline" onClick={e=>e.stopPropagation()}>LinkedIn ↗</a> : '-';
+                                             if (col === 'ticketSizeMax') display = formatCurrency(val);
+                                             
+                                             // Date trimming
+                                             if (['announcedDate', 'datePosted', 'occurredAt', 'createdAt'].includes(col) && typeof val === 'string') {
+                                                 display = val.split('T')[0];
+                                             }
 
-                                    return (
+                                             return <td key={col} className={`p-3 text-[10px] ${['amount', 'ticketSizeMax'].includes(col) ? 'text-[#00ff41] font-bold' : ''}`}>{display}</td>
+                                         });
+                                     };
 
-                                    <tr key={idx} onClick={() => setSelectedRow({...row, __source: 'signal', companyName: ncn})} 
-                                        className={`border-b border-[#222] cursor-pointer hover:bg-[#1a1a1a] transition ${selectedRow?.companyName === ncn ? 'bg-[#1a1a1a]' : ''} ${isHighConf ? 'border-l-[2px] border-l-[#00ff41]' : 'border-l-[2px] border-l-transparent'}`}>
-                                       {renderCells()}
-                                       <td className="p-3 text-center">
-                                          {primaryUrl ? (
-                                             <button onClick={(e)=>{e.stopPropagation(); window.open(primaryUrl, '_blank');}} className="text-[#888] hover:text-[#00ffff] font-bold border border-[#444] px-1 rounded text-[9px]" title="Open Source Link">↗</button>
-                                          ) : (
-                                             <button onClick={(e)=>{e.stopPropagation(); rerunCompanySignal(ncn);}} className="text-[#888] hover:text-[#00ffff] font-bold border border-[#444] px-1 rounded text-[9px]" title="Re-Run Query on Entity">↻</button>
-                                          )}
-                                       </td>
-                                    </tr>
-                                 )})}
+                                     return (
+                                         <tr key={idx} onClick={() => setSelectedRow({...row, __source: 'signal', __tab: signalSubTab, companyName: ncn})} 
+                                             className={`border-b border-[#222] cursor-pointer hover:bg-[#1a1a1a] transition ${selectedRow?.companyId === row.companyId && selectedRow?.__tab === signalSubTab ? 'bg-[#1a1a1a]' : ''} ${isHighConf ? 'border-l-[2px] border-l-[#00ff41]' : 'border-l-[2px] border-l-transparent'}`}>
+                                             {renderCells()}
+                                             <td className="p-3 text-center">
+                                                 {primaryUrl ? (
+                                                     <button onClick={(e)=>{e.stopPropagation(); window.open(primaryUrl, '_blank');}} className="text-[#888] hover:text-[#00ffff] font-bold border border-[#444] px-1 rounded text-[9px]" title="Open Source Link">↗</button>
+                                                 ) : (
+                                                     <button onClick={(e)=>{e.stopPropagation(); rerunCompanySignal(ncn);}} className="text-[#888] hover:text-[#00ffff] font-bold border border-[#444] px-1 rounded text-[9px]" title="Re-Run Query on Entity">↻</button>
+                                                 )}
+                                             </td>
+                                         </tr>
+                                     )
+                                   });
+                                 })()}
                                  {signalCache.error && <tr><td colSpan="12" className="p-8 text-center text-[#ff0000] font-bold text-sm tracking-widest">{signalCache.error}</td></tr>}
-                                 {signalCache.data.length === 0 && !signalCache.loading && signalCache.hasExecuted && !signalCache.error && <tr><td colSpan="12" className="p-8 text-center text-[#ff9900] font-bold text-sm tracking-widest uppercase">No Results Found</td></tr>}
-                                 {signalCache.data.length === 0 && !signalCache.loading && !signalCache.hasExecuted && !signalCache.error && <tr><td colSpan="12" className="p-8 text-center text-[#555] font-bold text-sm tracking-widest">AWAITING SYSTEM EXECUTION</td></tr>}
+                                 {(!signalCache.data[signalSubTab] || signalCache.data[signalSubTab].length === 0) && !signalCache.loading && signalCache.hasExecuted && !signalCache.error && <tr><td colSpan="12" className="p-8 text-center text-[#ff9900] font-bold text-sm tracking-widest uppercase">No Results Found</td></tr>}
                                  {signalCache.loading && <tr><td colSpan="12" className="p-8 text-center text-[#00ffff] font-bold text-sm tracking-widest blinker">PULLING LIVE SIGNALBASE MATRIX...</td></tr>}
-                              </tbody>
+                               </tbody>
                             </table>
                         </div>
                         
                         {/* Pagination Footer */}
-                        {signalCache.hasExecuted && !signalCache.loading && signalCache.data.length > 0 && (
+                        {signalCache.hasExecuted && !signalCache.loading && (signalCache.data[signalSubTab] || []).length > 0 && (
                             <div className="bg-[#0d0d0d] border-t border-[#333] p-2 flex justify-between items-center text-[10px] text-[#888] uppercase tracking-widest">
                                 <div>
-                                    Showing {signalCache.data.length} results
+                                    Showing {(signalCache.data[signalSubTab] || []).length} results for {signalSubTab}
                                 </div>
                                 <div className="text-[#00ff41]">
                                     Data Fetched Successfully
@@ -474,26 +511,46 @@
                                 <span>Record Intelligence</span>
                               </h3>
                               <div className="bg-[#111] p-3 text-[10px] border border-[#333333] flex flex-col space-y-1.5">
-                                 {Object.entries(selectedRow).map(([key, value]) => {
-                                     if (key.startsWith('__') || value == null || value === '' || (Array.isArray(value) && value.length === 0)) return null;
-                                     if (key === 'signalId' || key === 'companyId' || key === 'companyLogo') return null;
-                                     
-                                     let displayKey = key.replace(/([A-Z])/g, ' $1').replace(/^./, str => str.toUpperCase());
-                                     let displayValue = String(value);
-                                     
-                                     if (typeof value === 'string' && value.startsWith('http')) {
-                                         displayValue = <a href={value} target="_blank" className="text-blue-400 hover:underline truncate block">{value}</a>;
-                                     } else if (key === 'amount') {
-                                         displayValue = <span className="text-[#00ff41] font-bold">{formatCurrency(value)}</span>;
-                                     }
-                                     
-                                     return (
-                                         <div key={key} className="grid grid-cols-3 gap-2 border-b border-[#222] pb-1">
-                                             <div className="opacity-50 text-[#aaa] uppercase text-[9px]">{displayKey}</div>
-                                             <div className="col-span-2 text-right text-white font-mono break-all">{displayValue}</div>
-                                         </div>
-                                     );
-                                 })}
+                                 {(() => {
+                                     const labelMapping = {
+                                         announcedDate: 'Announcement Date',
+                                         companyName: 'Company Name',
+                                         acquiringCompanyName: 'Acquiring Company',
+                                         roundType: 'Funding Round',
+                                         amount: 'Amount',
+                                         datePosted: 'Job Posted Date',
+                                         title: 'Job Title',
+                                         seniorityLevel: 'Seniority Level',
+                                         occurredAt: 'Occurrence Date',
+                                         personName: 'Individual Name',
+                                         newRole: 'New Role / Position',
+                                         ticketSizeMax: 'Max Ticket Size',
+                                         employeeCount: 'Total Headcount',
+                                         foundedYear: 'Year Founded'
+                                     };
+
+                                     return Object.entries(selectedRow).map(([key, value]) => {
+                                         if (key.startsWith('__') || value == null || value === '' || (Array.isArray(value) && value.length === 0)) return null;
+                                         if (key === 'signalId' || key === 'companyId' || key === 'companyLogo' || key === 'sources') return null;
+                                         
+                                         let displayKey = labelMapping[key] || key.replace(/([A-Z])/g, ' $1').replace(/^./, str => str.toUpperCase());
+                                         let displayValue = String(value);
+                                         
+                                         if (typeof value === 'string' && value.startsWith('http')) {
+                                             displayValue = <a href={value} target="_blank" className="text-blue-400 hover:underline truncate block">{value}</a>;
+                                         } else if (key === 'amount' || key === 'ticketSizeMax') {
+                                             displayValue = <span className="text-[#00ff41] font-bold">{formatCurrency(value)}</span>;
+                                         }
+                                         
+                                         return (
+                                             <div key={key} className="grid grid-cols-3 gap-2 border-b border-[#222] pb-1">
+                                                 <div className="opacity-50 text-[#aaa] uppercase text-[9px]">{displayKey}</div>
+                                                 <div className="col-span-2 text-right text-white font-mono break-all">{displayValue}</div>
+                                             </div>
+                                         );
+                                     });
+                                  })()}
+              })}
                               </div>
                            </div>
 
