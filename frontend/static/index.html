@@ -65,7 +65,39 @@
               rowLimit: 20
            }
         });
+        // 2. SIGNALBASE STATE
+        const [signalUIFilters, setSignalUIFilters] = useState({
+            search: 'fintech',
+            countries: 'US',
+            subcategories: 'ai,fintech,saas',
+            limit: 10,
+            date_preset: 'last_30d',
+            round: '',
+            currency: ''
+        });
 
+        const [signalCache, setSignalCache] = useState({
+            hasExecuted: false,
+            loading: false,
+            error: null,
+            data: [],
+            pagination: {},
+            meta: {}
+        });
+
+        // 9-Column UI Mapping Requirement
+        const PRIMARY_COLUMNS = ['announcedDate', 'companyName', 'companyIndustry', 'roundType', 'amount', 'companyCountry', 'companyDescription', 'source'];
+        const COLUMN_HEADERS = {
+            announcedDate: 'DATE',
+            companyName: 'COMPANY',
+            companyIndustry: 'INDUSTRY',
+            roundType: 'ROUND',
+            amount: 'AMOUNT',
+            companyCountry: 'COUNTRY',
+            companyDescription: 'DESC',
+            source: 'SOURCE',
+            act: 'ACT'
+        };
 
         // 3. RADAR STATE
         const radarFilings = useMemo(() => {
@@ -106,7 +138,47 @@
         };
 
 
+        const updateSignalFilter = (key, val) => setSignalUIFilters(prev => ({...prev, [key]: val}));
 
+        // SignalBase API Pipeline
+        const fetch_signalbase_signals = async () => {
+          console.log("SignalBase EXECUTE triggered");
+          
+          const currentFilters = {...signalUIFilters};
+          setSignalCache(prev => ({ ...prev, loading: true, error: null }));
+          setSelectedRow(null);
+          
+          try {
+            const res = await fetch(`/api/signalbase/run`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(currentFilters)
+            });
+            const payload = await res.json();
+            
+            if(payload.success) {
+                let finalData = Array.isArray(payload.data) ? payload.data : payload.data?.data || [];
+                setSignalCache(prev => ({ 
+                    ...prev,
+                    hasExecuted: true, 
+                    data: finalData, 
+                    pagination: payload.pagination || {},
+                    meta: payload.meta || {},
+                    loading: false, 
+                    error: null 
+                }));
+            } else {
+                setSignalCache(prev => ({ ...prev, hasExecuted: true, loading: false, error: `${payload.error || 'SignalBase request failed'}` }));
+            }
+          } catch(e) { 
+            setSignalCache(prev => ({ ...prev, hasExecuted: true, loading: false, error: `Network Exception (${String(e)})` }));
+          }
+        };
+
+        const rerunCompanySignal = (companyName) => {
+            setSignalUIFilters(prev => ({...prev, search: companyName}));
+            setTimeout(fetch_signalbase_signals, 100);
+        };
         // Render Formatters & Parsers
         const formatCurrency = (val) => {
           if(!val) return "$0";
@@ -169,6 +241,7 @@
                   <div className="flex space-x-4">
                     <h2 onClick={() => setActiveTab('EDGAR')} className={`text-sm font-bold uppercase cursor-pointer ${activeTab==='EDGAR'?'opacity-100 text-[#ff9900] border-b-2 border-[#ff9900] pb-1':'opacity-50 hover:opacity-80'}`}>EDGAR Ingestion Stream</h2>
                     <h2 onClick={() => setActiveTab('RADAR')} className={`text-sm font-bold uppercase cursor-pointer ${activeTab==='RADAR'?'opacity-100 text-[#00ff41] border-b-2 border-[#00ff41] pb-1':'opacity-50 hover:opacity-80'}`}>Fintech Radar [AI]</h2>
+                    <h2 onClick={() => setActiveTab('SIGNALBASE')} className={`text-sm font-bold uppercase cursor-pointer ${activeTab==='SIGNALBASE'?'opacity-100 text-[#00ffff] border-b-2 border-[#00ffff] pb-1':'opacity-50 hover:opacity-80'}`}>⚡ SignalBase</h2>
                   </div>
                 </div>
                 
@@ -231,12 +304,127 @@
                                  </td>
                                  <td className="p-2 text-right text-[#00ff41]">{formatCurrency(row.total_offering)}</td>
                                  <td className="p-2 text-center text-[10px]">{row.has_sec_signal ? '📄' : ''}{row.has_external ? '⚡' : ''}</td>
-                               </tr>
-                             )})}
-                           </tbody>
-                         </table>
-                         </div>
-                    </div>
+                                </tr>
+                              )})}
+                            </tbody>
+                          </table>
+                          </div>
+                     </div>
+                  )}
+
+                  {/* TAB 3: SIGNALBASE */}
+                  {activeTab === 'SIGNALBASE' && (
+                    <div className="flex flex-col h-full bg-[#0a0a0a]">
+                       <div className="bg-[#111] p-3 border-b border-[#333] flex flex-col space-y-3">
+                          <div className="flex justify-between items-center">
+                             <div className="text-[12px] uppercase font-bold tracking-widest text-[#00ffff] py-1 border-b-2 border-[#00ffff]">
+                                  FUNDING SIGNALS
+                               </div>
+                             <div className="flex items-center space-x-3">
+                               <button onClick={() => setSignalUIFilters(p => ({...p, limit:10, search:'', countries:'US', subcategories:'', date_preset:'last_30d', round:'', currency:''}))} className="text-[#888] text-[10px] hover:text-white uppercase">[Reset Filters]</button>
+                               <button onClick={fetch_signalbase_signals} className="bg-[#00ffff] hover:bg-white text-black transition text-[10px] uppercase font-bold px-4 py-1.5 rounded">{signalCache.loading ? '...' : '>>> EXECUTE'}</button>
+                             </div>
+                          </div>
+                          
+                          <div className="grid grid-cols-5 gap-2 bg-black p-2 border border-[#333] rounded">
+                             <div className="flex flex-col"><label className="text-[9px] text-[#aaa]">SEARCH OVERRIDE</label><input type="text" value={signalUIFilters.search||''} onChange={e=>updateSignalFilter('search', e.target.value)} className="bg-[#111] border border-[#333] text-[#00ffff] text-[10px] p-1"/></div>
+                             <div className="flex flex-col"><label className="text-[9px] text-[#aaa]">COUNTRIES</label><input type="text" value={signalUIFilters.countries||''} onChange={e=>updateSignalFilter('countries', e.target.value)} className="bg-[#111] border border-[#333] text-[#00ffff] text-[10px] p-1"/></div>
+                             <div className="flex flex-col"><label className="text-[9px] text-[#aaa]">SUBCATEGORIES</label><input type="text" value={signalUIFilters.subcategories||''} onChange={e=>updateSignalFilter('subcategories', e.target.value)} className="bg-[#111] border border-[#333] text-[#00ffff] text-[10px] p-1"/></div>
+                             <div className="flex flex-col" title="Higher limits increase API cost"><label className="text-[9px] text-[#aaa]">LIMIT (MAX 20) ⚠️</label><input type="number" value={signalUIFilters.limit||10} onChange={e=>updateSignalFilter('limit', e.target.value)} max="20" className="bg-[#111] border border-[#333] text-[#00ffff] text-[10px] p-1"/></div>
+                             <div className="flex flex-col"><label className="text-[9px] text-[#aaa]">DATE PRESET</label>
+                                <select value={signalUIFilters.date_preset||''} onChange={e=>updateSignalFilter('date_preset', e.target.value)} className="bg-[#111] border border-[#333] text-[#00ffff] text-[10px] p-1 outline-none">
+                                  <option value="">Any Time</option><option value="last_7d">Last 7 Days</option><option value="last_30d">Last 30 Days</option><option value="last_90d">Last 90 Days</option>
+                                </select>
+                             </div>
+                             
+                             <div className="flex flex-col"><label className="text-[9px] text-[#ff9900]">ROUND TYPE</label><input type="text" value={signalUIFilters.round||''} onChange={e=>updateSignalFilter('round', e.target.value)} placeholder="Seed, Series A..." className="bg-[#111] border border-[#ff9900] text-[#ff9900] outline-none p-1 text-[10px]"/></div>
+                             <div className="flex flex-col"><label className="text-[9px] text-[#ff9900]">CURRENCY</label><input type="text" value={signalUIFilters.currency||''} onChange={e=>updateSignalFilter('currency', e.target.value)} placeholder="USD" className="bg-[#111] border border-[#ff9900] text-[#ff9900] outline-none p-1 text-[10px]"/></div>
+                          </div>
+                       </div>
+                       
+                       {/* TABLE BOUND ONLY TO CACHE STATE */}
+                       <div className="flex-1 overflow-auto">
+                            <table className="w-full text-left border-collapse text-[11px]">
+                               <thead className="sticky top-0 bg-[#0d0d0d] text-[#888888] border-b border-[#333] z-10">
+                                 <tr>
+                                    {PRIMARY_COLUMNS.map(col => (
+                                        <th key={col} className="p-3 uppercase tracking-wider">{COLUMN_HEADERS[col]}</th>
+                                    ))}
+                                    <th className="p-3 text-center uppercase tracking-wider">ACT</th>
+                                 </tr>
+                               </thead>
+                               <tbody>
+                                 {signalCache.data.map((row, idx) => {
+                                    const ncn = row.companyName || row.name;
+                                    const isHighConf = (row.confidenceScore || 0) > 0.8;
+                                    const primaryUrl = row.companyWebsite || row.website || null;
+
+                                    const renderCells = () => {
+                                        return PRIMARY_COLUMNS.map(col => {
+                                            let displayValue = row[col];
+                                            if (displayValue === null || displayValue === undefined) displayValue = '-';
+                                            
+                                            if (col === 'amount') {
+                                                displayValue = <span className="font-bold text-[#00ff41]">{formatCurrency(displayValue)}</span>;
+                                            } else if (col === 'companyCountry') {
+                                                displayValue = <span className="text-[#ffcc00]">{normalizeCountry(displayValue)}</span>;
+                                            } else if (col === 'companyName') {
+                                                displayValue = <span className="font-bold text-white max-w-[150px] truncate block">{displayValue}</span>;
+                                            } else if (col === 'announcedDate') {
+                                                displayValue = <span className="font-mono opacity-60">{(String(displayValue)||'-').split('T')[0]}</span>;
+                                            } else if (col === 'source') {
+                                                displayValue = '-';
+                                                if (row.sources && Array.isArray(row.sources)) {
+                                                    let newsArticle = row.sources.find(s => s?.sourceType === 'news_article');
+                                                    if (newsArticle && newsArticle.url) {
+                                                        const title = newsArticle.title || newsArticle.url;
+                                                        displayValue = <a href={newsArticle.url} target="_blank" className="text-[#00ffff] hover:underline truncate max-w-[150px] block" onClick={e=>e.stopPropagation()}>{title}</a>;
+                                                    } else {
+                                                        const other = row.sources.find(s => s?.url && !s.url.includes("linkedin.com") && !s.url.includes("twitter.com")) || row.sources[0];
+                                                        if(other && other.url) {
+                                                            displayValue = <a href={other.url} target="_blank" className="text-[#888] hover:text-[#00ffff] hover:underline truncate max-w-[150px] block" onClick={e=>e.stopPropagation()}>{other.title || other.url}</a>;
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            return <td key={col} className="p-3 max-w-[200px] truncate" title={String(row[col]||'')}>{displayValue}</td>;
+                                        });
+                                    }
+
+                                    return (
+
+                                    <tr key={idx} onClick={() => setSelectedRow({...row, __source: 'signal', companyName: ncn})} 
+                                        className={`border-b border-[#222] cursor-pointer hover:bg-[#1a1a1a] transition ${selectedRow?.companyName === ncn ? 'bg-[#1a1a1a]' : ''} ${isHighConf ? 'border-l-[2px] border-l-[#00ff41]' : 'border-l-[2px] border-l-transparent'}`}>
+                                       {renderCells()}
+                                       <td className="p-3 text-center">
+                                          {primaryUrl ? (
+                                             <button onClick={(e)=>{e.stopPropagation(); window.open(primaryUrl, '_blank');}} className="text-[#888] hover:text-[#00ffff] font-bold border border-[#444] px-1 rounded text-[9px]" title="Open Source Link">↗</button>
+                                          ) : (
+                                             <button onClick={(e)=>{e.stopPropagation(); rerunCompanySignal(ncn);}} className="text-[#888] hover:text-[#00ffff] font-bold border border-[#444] px-1 rounded text-[9px]" title="Re-Run Query on Entity">↻</button>
+                                          )}
+                                       </td>
+                                    </tr>
+                                 )})}
+                                 {signalCache.error && <tr><td colSpan="12" className="p-8 text-center text-[#ff0000] font-bold text-sm tracking-widest">{signalCache.error}</td></tr>}
+                                 {signalCache.data.length === 0 && !signalCache.loading && signalCache.hasExecuted && !signalCache.error && <tr><td colSpan="12" className="p-8 text-center text-[#ff9900] font-bold text-sm tracking-widest uppercase">No Results Found</td></tr>}
+                                 {signalCache.data.length === 0 && !signalCache.loading && !signalCache.hasExecuted && !signalCache.error && <tr><td colSpan="12" className="p-8 text-center text-[#555] font-bold text-sm tracking-widest">AWAITING SYSTEM EXECUTION</td></tr>}
+                                 {signalCache.loading && <tr><td colSpan="12" className="p-8 text-center text-[#00ffff] font-bold text-sm tracking-widest blinker">PULLING LIVE SIGNALBASE MATRIX...</td></tr>}
+                              </tbody>
+                            </table>
+                        </div>
+                        
+                        {/* Pagination Footer */}
+                        {signalCache.hasExecuted && !signalCache.loading && signalCache.data.length > 0 && (
+                            <div className="bg-[#0d0d0d] border-t border-[#333] p-2 flex justify-between items-center text-[10px] text-[#888] uppercase tracking-widest">
+                                <div>
+                                    Showing {signalCache.data.length} results
+                                </div>
+                                <div className="text-[#00ff41]">
+                                    Data Fetched Successfully
+                                </div>
+                            </div>
+                        )}
+                     </div>
                   )}
                   
 
@@ -259,6 +447,71 @@
                   <div className="p-4 flex flex-col space-y-4">
                     
 
+
+                    {/* Signalbase Advanced Terminal View */}
+                    {selectedRow.__source === 'signal' && (
+                        <>
+                           {/* 1. RAW API RESPONSE VIEW */}
+                           <div>
+                              <details className="text-[10px] bg-[#050505] border border-[#333] p-2 hover:border-[#555] transition text-[#00ff41] cursor-pointer group">
+                                 <summary className="font-bold uppercase tracking-widest text-[#aaa] group-open:text-white flex justify-between items-center">
+                                    <span>▶ RAW JSON INSPECTOR</span>
+                                    <span className="text-[8px] opacity-50 underline">COPY DATA</span>
+                                 </summary>
+                                 <pre className="mt-2 text-[#00ff41] whitespace-pre-wrap opacity-90 overflow-x-auto select-all cursor-text leading-tight bg-black p-2 border border-[#222]">{JSON.stringify(selectedRow, null, 2)}</pre>
+                              </details>
+                           </div>
+
+                           {/* 2. DYNAMIC FIELD INSPECTOR */}
+                           <div>
+                              <h3 className="text-white border-b border-[#333333] pb-1 mb-2 text-[10px] font-bold uppercase tracking-widest flex items-center space-x-2">
+                                {selectedRow.companyLogo && <img src={selectedRow.companyLogo} className="h-4 w-4 rounded bg-white"/>}
+                                <span>Record Intelligence</span>
+                              </h3>
+                              <div className="bg-[#111] p-3 text-[10px] border border-[#333333] flex flex-col space-y-1.5">
+                                 {Object.entries(selectedRow).map(([key, value]) => {
+                                     if (key.startsWith('__') || value == null || value === '' || (Array.isArray(value) && value.length === 0)) return null;
+                                     if (key === 'signalId' || key === 'companyId' || key === 'companyLogo') return null;
+                                     
+                                     let displayKey = key.replace(/([A-Z])/g, ' $1').replace(/^./, str => str.toUpperCase());
+                                     let displayValue = String(value);
+                                     
+                                     if (typeof value === 'string' && value.startsWith('http')) {
+                                         displayValue = <a href={value} target="_blank" className="text-blue-400 hover:underline truncate block">{value}</a>;
+                                     } else if (key === 'amount') {
+                                         displayValue = <span className="text-[#00ff41] font-bold">{formatCurrency(value)}</span>;
+                                     }
+                                     
+                                     return (
+                                         <div key={key} className="grid grid-cols-3 gap-2 border-b border-[#222] pb-1">
+                                             <div className="opacity-50 text-[#aaa] uppercase text-[9px]">{displayKey}</div>
+                                             <div className="col-span-2 text-right text-white font-mono break-all">{displayValue}</div>
+                                         </div>
+                                     );
+                                 })}
+                              </div>
+                           </div>
+
+                           {/* 3. SOURCES PANEL */}
+                           {selectedRow.sources && Array.isArray(selectedRow.sources) && selectedRow.sources.length > 0 && (
+                           <div>
+                              <h3 className="text-white border-b border-[#333333] pb-1 mb-2 text-[10px] font-bold uppercase tracking-widest">External Sources</h3>
+                              <div className="flex flex-col space-y-1 text-[9px]">
+                                 {selectedRow.sources.map((src, i) => {
+                                     const url = typeof src === 'string' ? src : src.url;
+                                     const title = typeof src === 'string' ? src : (src.title || src.url);
+                                     const type = src.sourceType || 'LINK';
+                                     return (
+                                     <a key={i} href={url} target="_blank" className="bg-[#111] border border-[#333] p-1.5 hover:bg-[#222] transition text-[#00ffff] hover:text-white block overflow-hidden">
+                                        <span className="opacity-50 mr-2 text-[#fff]">[{type}]</span><span className="truncate">{title}</span>
+                                        {src.publishedAt && <span className="float-right opacity-50 text-[9px] ml-2">{src.publishedAt.split('T')[0]}</span>}
+                                     </a>
+                                 )})}
+                              </div>
+                           </div>
+                           )}
+                        </>
+                    )}
 
                     {/* EDGAR Details */}
                     {!selectedRow.__source && (
