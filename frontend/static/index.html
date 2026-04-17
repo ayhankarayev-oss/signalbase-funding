@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MERCATO TERMINAL</title>
+    
+    <!-- Tailwind via CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+      tailwind.config = {
+        theme: {
+          extend: {
+            colors: {
+              bbgdark: '#010101',
+              bbgpanel: '#0d0d0d',
+              bbgtext: '#ff9900',
+              bbgaccent: '#00ff41',
+              bbggray: '#333333'
+            },
+            fontFamily: {
+              mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', "Liberation Mono", "Courier New", 'monospace'],
+            }
+          }
+        }
+      }
+    </script>
+    
+    <!-- React & ReactDOM -->
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+    <!-- Babel for JSX compilation in browser -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <style>
+      body { background-color: #010101; color: #ff9900; }
+      .bbg-border { border: 1px solid #333333; }
+      ::-webkit-scrollbar { width: 8px; height: 8px; }
+      ::-webkit-scrollbar-track { background: #010101; }
+      ::-webkit-scrollbar-thumb { background: #333333; border-radius: 4px; }
+      ::-webkit-scrollbar-thumb:hover { background: #ff9900; }
+      .high-conviction { border-left: 2px solid #00ff41 !important; }
+      details > summary { list-style: none; }
+      details > summary::-webkit-details-marker { display: none; }
+    </style>
+</head>
+<body class="font-mono h-screen flex flex-col overflow-hidden">
+    <div id="root" class="h-full w-full flex flex-col"></div>
+
+    <script type="text/babel">
+      const { useState, useMemo, useEffect } = React;
+
+      const App = () => {
+        const [activeTab, setActiveTab] = useState('EDGAR');
+        const [selectedRow, setSelectedRow] = useState(null);
+
+        // 1. EDGAR STATE
+        const thirtyDaysAgo = new Date(new Date().setDate(new Date().getDate()-30)).toISOString().split('T')[0];
+        const [edgarState, setEdgarState] = useState({
+           loading: false,
+           data: [],
+           filters: {
+              startDate: thirtyDaysAgo,
+              endDate: new Date().toISOString().split('T')[0],
+              rowLimit: 20
+           }
+        });
+
+
+        // 3. RADAR STATE
+        const radarFilings = useMemo(() => {
+           const financeKeywords = ['financial', 'banking', 'investment', 'fintech', 'payments', 'insurance', 'crypto', 'blockchain', 'fund', 'capital', 'equity', 'venture', 'ledger', 'credit'];
+           return edgarState.data.filter(r => {
+             if(!r.industry) return false;
+             return financeKeywords.some(kw => r.industry.toLowerCase().includes(kw));
+           });
+        }, [edgarState.data]);
+
+        const updateEdgarFilter = (key, val) => setEdgarState(prev => ({...prev, filters: {...prev.filters, [key]: val}}));
+
+        const runEdgarPipeline = async () => {
+          setEdgarState(prev => ({ ...prev, loading: true }));
+          setSelectedRow(null);
+          try {
+            const res = await fetch('/api/edgar/ingest', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                start_date: edgarState.filters.startDate,
+                end_date: edgarState.filters.endDate,
+                row_limit: parseInt(edgarState.filters.rowLimit)
+              })
+            });
+            const payload = await res.json();
+            if(payload.status === 'success') {
+                setEdgarState(prev => ({ ...prev, data: payload.data, loading: false }));
+            } else {
+                alert("Pipeline Error: " + JSON.stringify(payload));
+                setEdgarState(prev => ({ ...prev, loading: false }));
+            }
+          } catch (e) {
+            console.error(e);
+            alert("Failed to reach FastAPI backend.");
+            setEdgarState(prev => ({ ...prev, loading: false }));
+          }
+        };
+
+
+
+        // Render Formatters & Parsers
+        const formatCurrency = (val) => {
+          if(!val) return "$0";
+          if(typeof val === 'string') return val;
+          if(val > 1000000) return "$" + (val/1000000).toFixed(1) + "M";
+          return "$" + val.toLocaleString();
+        };
+
+        const normalizeCountry = (val) => {
+          if(!val) return "-";
+          let countries = [];
+          if (typeof val === 'string') {
+              if (val.startsWith('[')) {
+                 try { countries = JSON.parse(val.replace(/'/g, '"')); } catch(e){ countries = [val]; }
+              } else {
+                 countries = [val];
+              }
+          } else if(Array.isArray(val)) {
+              countries = val;
+          } else {
+              countries = [String(val)];
+          }
+          // Clean format: remove brackets and join
+          return countries.map(c => String(c).replace(/[\[\]"]/g, '')).join(", ");
+        };
+
+        const trimEmptyProperties = (obj) => {
+            const cleanObj = {};
+            Object.entries(obj).forEach(([k,v]) => {
+                if (v != null && v !== "" && !(Array.isArray(v) && v.length === 0)) {
+                    cleanObj[k] = v;
+                }
+            });
+            return cleanObj;
+        };
+
+        return (
+          <div className="flex flex-col h-full w-full bg-bbgdark text-bbgtext p-2">
+            
+            {/* Global Header */}
+            <header className="flex justify-between items-center bbg-border p-3 mb-2 bg-black">
+              <div className="flex flex-col">
+                <h1 className="text-xl font-bold tracking-widest text-[#00ff41]">MERCATO<span className="text-white"> TERMINAL</span></h1>
+                <span className="text-xs text-bbgtext mt-1 opacity-70">SYS_ACTIVE | MODULAR_ARCHITECTURE</span>
+              </div>
+              <div className="flex items-center space-x-2">
+                <div className={`w-3 h-3 rounded-full ${edgarState.loading ? 'bg-[#00ffff] animate-pulse' : 'bg-[#00ff41]'}`}></div>
+                <span className="text-[10px] text-white opacity-50 uppercase tracking-widest">{edgarState.loading ? 'NETWORK EVENT BUSY' : 'NETWORK IDLE'}</span>
+              </div>
+            </header>
+
+            {/* Main Layout */}
+            <div className="flex flex-1 space-x-2 min-h-0">
+              
+              {/* Left Domain: Grids */}
+              <div className={`flex flex-col bbg-border bg-bbgpanel overflow-hidden transition-all duration-300 ${selectedRow ? 'w-2/3' : 'w-full'}`}>
+                
+                {/* Tabs */}
+                <div className="p-2 border-b border-[#333333] flex justify-between items-center bg-[#050505]">
+                  <div className="flex space-x-4">
+                    <h2 onClick={() => setActiveTab('EDGAR')} className={`text-sm font-bold uppercase cursor-pointer ${activeTab==='EDGAR'?'opacity-100 text-[#ff9900] border-b-2 border-[#ff9900] pb-1':'opacity-50 hover:opacity-80'}`}>EDGAR Ingestion Stream</h2>
+                    <h2 onClick={() => setActiveTab('RADAR')} className={`text-sm font-bold uppercase cursor-pointer ${activeTab==='RADAR'?'opacity-100 text-[#00ff41] border-b-2 border-[#00ff41] pb-1':'opacity-50 hover:opacity-80'}`}>Fintech Radar [AI]</h2>
+                  </div>
+                </div>
+                
+                <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
+                  
+                  {/* TAB 1: EDGAR INGESTION */}
+                  {activeTab === 'EDGAR' && (
+                    <div className="flex flex-col h-full bg-[#0a0a0a]">
+                       <div className="bg-[#111] p-3 border-b border-[#333] flex justify-between items-center">
+                          <span className="text-[#ff9900] text-[10px] uppercase font-bold tracking-widest">SEC WORKSPACE</span>
+                          <div className="flex space-x-4 items-center">
+                            <div className="flex items-center space-x-2 text-[10px]"><label className="text-[#aaa]">START</label><input type="date" value={edgarState.filters.startDate} onChange={e=>updateEdgarFilter('startDate', e.target.value)} className="bg-black border border-[#333] text-[#efca39] p-1 text-xs outline-none focus:border-[#ff9900]"/></div>
+                            <div className="flex items-center space-x-2 text-[10px]"><label className="text-[#aaa]">END</label><input type="date" value={edgarState.filters.endDate} onChange={e=>updateEdgarFilter('endDate', e.target.value)} className="bg-black border border-[#333] text-[#efca39] p-1 text-xs outline-none focus:border-[#ff9900]"/></div>
+                            <div className="flex items-center space-x-2 text-[10px]"><label className="text-[#aaa]">LIMIT</label><input type="number" value={edgarState.filters.rowLimit} onChange={e=>updateEdgarFilter('rowLimit', e.target.value)} className="bg-black border border-[#333] text-[#efca39] p-1 text-xs w-16 text-center outline-none focus:border-[#ff9900]"/></div>
+                            <button onClick={runEdgarPipeline} disabled={edgarState.loading} className="bg-[#ff9900] text-black font-bold px-4 py-1.5 text-[10px] uppercase hover:bg-white transition-colors disabled:opacity-50">{edgarState.loading ? "EXTRACTING PIPELINE..." : ">>> RUN PIPELINE"}</button>
+                          </div>
+                       </div>
+                       <div className="flex-1 overflow-auto">
+                         <table className="w-full text-left border-collapse text-xs">
+                           <thead className="sticky top-0 bg-[#000] text-[#888888] border-b border-[#333]">
+                             <tr><th className="p-2 border-b border-[#333333]">FILING_DATE</th><th className="p-2 border-b border-[#333333]">COMPANY</th><th className="p-2 border-b border-[#333333]">FORM</th><th className="p-2 border-b border-[#333333] text-right">TOTAL_OFFERING</th><th className="p-2 border-b border-[#333333] text-right">FUNDING_GAP</th><th className="p-2 border-b border-[#333333] text-center">INV_COUNT</th></tr>
+                           </thead>
+                           <tbody>
+                             {edgarState.data.map((row, idx) => (
+                               <tr key={idx} onClick={() => setSelectedRow(row)} className={`border-b border-[#222] cursor-pointer hover:bg-[#ff9900] hover:text-black transition-colors ${selectedRow?.accession_number === row.accession_number ? 'bg-[#ff9900] text-black' : ''}`}>
+                                 <td className="p-2">{row.filing_date}</td><td className="p-2 font-bold truncate max-w-[200px]">{row.company_name}</td><td className="p-2 opacity-70">{row.form_type}</td><td className="p-2 text-right text-[#00ff41]">{formatCurrency(row.total_offering)}</td><td className="p-2 text-right">{formatCurrency(row.funding_gap)}</td><td className="p-2 text-center">{row.investor_count}</td>
+                               </tr>
+                             ))}
+                             {edgarState.data.length === 0 && !edgarState.loading && <tr><td colSpan="6" className="p-8 text-center text-[#555] font-bold text-sm tracking-widest">AWAITING PIPELINE EXECUTION</td></tr>}
+                           </tbody>
+                         </table>
+                       </div>
+                    </div>
+                  )}
+
+                  {/* TAB 2: FINTECH RADAR */}
+                  {activeTab === 'RADAR' && (
+                    <div className="flex flex-col h-full bg-[#0a0a0a]">
+                       <div className="bg-[#111] p-3 border-b border-[#333] flex justify-between items-center">
+                          <span className="text-[#00ff41] text-[10px] uppercase font-bold tracking-widest">FINTECH INTELLIGENCE LAYER</span>
+                          <span className="text-[#00ff41] text-[10px] opacity-70">FILTERING RAW EDGAR POOL</span>
+                       </div>
+                       <div className="flex-1 overflow-auto">
+                         <table className="w-full text-left border-collapse text-xs">
+                           <thead className="sticky top-0 bg-[#000] text-[#888888] border-b border-[#333]">
+                             <tr><th className="p-2 border-b border-[#333333]">COMPANY</th><th className="p-2 border-b border-[#333333]">CIK</th><th className="p-2 border-b border-[#333333]">INDUSTRY</th><th className="p-2 border-b border-[#333333]">SUB-VERTICAL</th><th className="p-2 border-b border-[#333333]">SCORE</th><th className="p-2 border-b border-[#333333] text-right">OFFERING</th><th className="p-2 border-b border-[#333333] text-center">SIG</th></tr>
+                           </thead>
+                           <tbody>
+                             {radarFilings.map((row, idx) => {
+                               const isHighConviction = row.has_sec_signal && row.has_external;
+                               return (
+                               <tr key={idx} onClick={() => setSelectedRow(row)} className={`border-b border-[#222] cursor-pointer px-1 transition-colors ${selectedRow?.accession_number === row.accession_number ? 'bg-[#ff9900] text-black' : 'hover:bg-[#ff9900] hover:text-black'} ${isHighConviction ? 'high-conviction' : ''}`}>
+                                 <td className="p-2 font-bold truncate max-w-[150px]">{row.company_name}</td><td className="p-2 opacity-70">{row.cik}</td><td className="p-2 opacity-90 truncate max-w-[120px]">{row.industry}</td>
+                                 <td className="p-2"><span className="bg-[#1a1a1a] border border-[#333] text-[#00ff41] px-1 py-0.5 rounded text-[9px] uppercase font-bold tracking-wider">{row.fintech_category}</span></td>
+                                 <td className="p-2 w-24">
+                                    <div className="flex items-center space-x-1">
+                                      <progress value={row.infra_score} max="100" className="w-full h-1 [&::-webkit-progress-value]:bg-[#00ff41] [&::-webkit-progress-bar]:bg-[#222]"></progress>
+                                      <span className="text-[10px] w-4">{row.infra_score}</span>
+                                    </div>
+                                 </td>
+                                 <td className="p-2 text-right text-[#00ff41]">{formatCurrency(row.total_offering)}</td>
+                                 <td className="p-2 text-center text-[10px]">{row.has_sec_signal ? '📄' : ''}{row.has_external ? '⚡' : ''}</td>
+                               </tr>
+                             )})}
+                           </tbody>
+                         </table>
+                         </div>
+                    </div>
+                  )}
+                  
+
+
+                </div>
+              </div>
+
+              {/* Right: Details Panel / Full Intelligence Mode */}
+              {selectedRow && (
+                <div className="flex flex-col w-1/3 bbg-border bg-bbgpanel overflow-auto relative animate-[fadeIn_0.2s_ease-out]">
+                  <button onClick={() => setSelectedRow(null)} className="absolute top-2 right-2 text-xs bg-[#333333] text-white px-2 py-1 hover:bg-white hover:text-black z-10 box-shadow">X</button>
+                  
+                  <div className="p-4 border-b border-[#333333] bg-black">
+                     <h2 className="text-lg font-bold text-white mb-1">{selectedRow.companyName || selectedRow.company_name || selectedRow.personName || selectedRow.name || selectedRow.acquirer}</h2>
+                     <div className="text-xs opacity-70 text-[#00ffff]">
+                       {selectedRow.cik ? `CIK: ${selectedRow.cik} | ACC: ${selectedRow.accession_number}` : `SIGNALBASE LIVE INTEL RECORD`}
+                     </div>
+                  </div>
+                  
+                  <div className="p-4 flex flex-col space-y-4">
+                    
+
+
+                    {/* EDGAR Details */}
+                    {!selectedRow.__source && (
+                        <>
+                          <div>
+                            <h3 className="text-white border-b border-[#333333] pb-1 mb-2 text-[10px] font-bold uppercase">Offering Data</h3>
+                            <div className="grid grid-cols-2 gap-2 text-xs">
+                              <div className="opacity-70">Target:</div><div className="text-right text-[#00ff41]">{formatCurrency(selectedRow.total_offering)}</div>
+                              <div className="opacity-70">Sold:</div><div className="text-right">{formatCurrency(selectedRow.total_sold)}</div>
+                              <div className="opacity-70">Gap:</div><div className="text-right">{formatCurrency(selectedRow.funding_gap)}</div>
+                              <div className="opacity-70">Industry:</div><div className="text-right font-bold">{selectedRow.industry}</div>
+                            </div>
+                          </div>
+                          {selectedRow.fintech_category && (<div>
+                            <h3 className="text-white border-b border-[#333333] pb-1 mb-2 text-[10px] font-bold uppercase flex justify-between"><span>AI Classification</span>{selectedRow.infra_score > 70 && <span className="text-[#00ff41] bg-[#00ff4122] px-1 rounded">INFRA MATCH</span>}</h3>
+                            <div className="bg-[#1a1a1a] p-3 text-xs border border-[#333333]"><span className="text-[#888]">Predicted Sub-Sector: </span><span className="text-white font-bold block mt-1">{selectedRow.fintech_category}</span></div>
+                          </div>)}
+                        </>
+                    )}
+                    
+                  </div>
+                </div>
+              )}
+            </div>
+            
+          </div>
+        );
+      };
+
+      const root = ReactDOM.createRoot(document.getElementById('root'));
+      root.render(<App />);
+    </script>
+</body>
+</html>
