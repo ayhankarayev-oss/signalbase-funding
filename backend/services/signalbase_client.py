@@ -13,16 +13,16 @@ def normalize_signalbase_response(resp):
         return resp.get("data", [])
     return []
 
-async def fetch_signalbase_data(signal_type: str, filters: dict, limit: int):
+async def fetch_funding_signals(signal_type: str, filters: dict, limit: int):
     # Enforce safe limits
     safe_limit = min(int(limit), 20) if limit else 10
         
-    # [STRICT PAYLOAD SANITIZATION] Prevent 0-result loops by dropping empty parameters
-    clean_filters = {k: v for k, v in filters.items() if v not in ["", None]}
+    # [STRICT PAYLOAD SANITIZATION] Use 'if v' to drop all empty strings and falsey values
+    payload_filters = {k: v for k, v in filters.items() if v}
     
     payload = {
-        **clean_filters,
-        "signalType": "funding", # Isolated Endpoint Architecture
+        **payload_filters,
+        "signalType": "funding", 
         "limit": safe_limit
     }
     
@@ -40,7 +40,11 @@ async def fetch_signalbase_data(signal_type: str, filters: dict, limit: int):
             if response.status_code == 200:
                 raw_data = response.json()
                 results = normalize_signalbase_response(raw_data)
-                print(f"DEBUG: Received {len(results)} items from Apify")
+                
+                # ENFORCE LIMIT LOCALLY as safety measure
+                results = results[:safe_limit]
+                
+                print(f"DEBUG: Processed {len(results)} items (Requested: {safe_limit})")
                 if len(results) == 0:
                     print(f"DEBUG: Empty Result Body (Possible over-filtering): {raw_data}")
                 return {"success": True, "data": results}
@@ -52,13 +56,13 @@ async def fetch_signalbase_data(signal_type: str, filters: dict, limit: int):
                     # 201 Early Data Trap
                     potential_data = normalize_signalbase_response(run_data)
                     if isinstance(potential_data, list) and len(potential_data) > 0 and not isinstance(potential_data[0], str):
-                         return {"success": True, "data": potential_data}
+                         return {"success": True, "data": potential_data[:safe_limit]}
                     elif isinstance(run_data, list):
-                         return {"success": True, "data": run_data}
+                         return {"success": True, "data": run_data[:safe_limit]}
                     
                     run_info = run_data.get("data", run_data) if isinstance(run_data, dict) else run_data
                     if isinstance(run_info, list):
-                         return {"success": True, "data": run_info}
+                         return {"success": True, "data": run_info[:safe_limit]}
 
                     if not isinstance(run_info, dict):
                         return {"success": False, "error": f"Unexpected Apify 201 response type", "details": str(run_data)}
@@ -70,7 +74,11 @@ async def fetch_signalbase_data(signal_type: str, filters: dict, limit: int):
                         return {"success": False, "error": "Malformed Apify run data", "details": str(run_data)}
                         
                     print(f"[DEBUG] Sync wait exceeded. Polling Run ID: {run_id}")
-                    return await poll_apify_run(client, run_id, dataset_id, APIFY_API_KEY)
+                    result = await poll_apify_run(client, run_id, dataset_id, APIFY_API_KEY)
+                    if result.get("success"):
+                        result["data"] = result["data"][:safe_limit]
+                    return result
+
                 except Exception as e:
                     return {"success": False, "error": str(e), "details": response.text[:500]}
             
